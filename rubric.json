@@ -1,0 +1,20 @@
+{
+  "question": "What is the role of a load balancer in a distributed system?",
+  "total_marks": 5,
+  "acceptable_answers": [
+    "Distributes incoming network traffic across multiple servers.",
+    "Ensures no single server bears too much demand.",
+    "Improves overall application responsiveness and availability.",
+    "Provides fault tolerance by redirecting traffic from failed servers."
+  ],
+  "rubric": [
+    {
+      "criterion": "Mentions distributing traffic/requests",
+      "marks": 2.5
+    },
+    {
+      "criterion": "Mentions preventing server overload or improving availability/fault tolerance",
+      "marks": 2.5
+    }
+  ]
+}

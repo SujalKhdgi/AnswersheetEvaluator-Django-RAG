@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Full Exam AI Evaluator</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 900px; margin: 40px auto; padding: 20px; background: #f0f2f5; color: #333; }
+        .card { background: white; padding: 25px; border-radius: 10px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 25px; }
+        h1 { text-align: center; color: #2c3e50; }
+        h2 { color: #34495e; border-bottom: 2px solid #ecf0f1; padding-bottom: 10px; font-size: 1.2rem; }
+        h3 { color: #2980b9; margin-top: 20px; font-size: 1.1rem; }
+        label { font-weight: bold; display: block; margin-top: 15px; margin-bottom: 5px; font-size: 0.9rem; }
+        input[type="text"], input[type="number"], textarea, input[type="file"] { width: 100%; padding: 10px; border: 1px solid #ccd1d9; border-radius: 5px; box-sizing: border-box; }
+        
+        .question-block { border: 1px solid #bdc3c7; padding: 15px; border-radius: 8px; margin-bottom: 20px; background: #fafafa; position: relative; }
+        .rubric-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: center; }
+        .rubric-row input[type="text"] { flex: 3; }
+        .rubric-row input[type="number"] { flex: 1; }
+        
+        button { background: #3498db; color: white; border: none; padding: 12px 20px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 15px; transition: background 0.3s; }
+        button:hover { background: #2980b9; }
+        .btn-small { width: auto; padding: 8px 15px; margin-top: 5px; background: #2ecc71; }
+        .btn-remove { background: #e74c3c; width: auto; padding: 8px; margin: 0; }
+        
+        .status { margin-top: 10px; font-weight: bold; text-align: center; color: #e67e22; }
+        #resultBox { display: none; margin-top: 30px; }
+        .result-card { background: #fff; border-left: 6px solid #1abc9c; padding: 15px; margin-bottom: 15px; border-radius: 5px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .total-score-banner { background: #27ae60; color: white; padding: 15px; border-radius: 8px; text-align: center; font-size: 1.5rem; font-weight: bold; margin-bottom: 20px; }
+        .feedback-text { white-space: pre-wrap; background: #f9f9f9; padding: 10px; border-radius: 5px; border: 1px solid #eee; margin-top: 5px; font-size: 0.9rem; }
+        .action-btns { display: flex; gap: 10px; }
+    </style>
+</head>
+<body>
+
+    <h1>📝 AI Full Exam Evaluator</h1>
+
+    <div class="card">
+        <h2>1. Configure Full Exam</h2>
+        <label>Exam Title:</label>
+        <input type="text" id="examTitle" value="Computer Networking Basics">
+        
+        <div id="questionsContainer"></div>
+        
+        <button class="btn-small" onclick="addQuestionBlock()" style="background:#8e44ad; width: 100%;">+ Add Another Question</button>
+        <button onclick="createExam()" style="background: #2c3e50;">Save Exam to Database</button>
+        <div id="examStatus" class="status"></div>
+    </div>
+
+    <div class="card">
+        <h2>2. Upload Student Answer Sheets</h2>
+        <label>Student Name:</label>
+        <input type="text" id="sName" placeholder="Enter student name">
+        
+        <label>Exam ID:</label>
+        <input type="number" id="sExamId" placeholder="Waiting for ID..." readonly style="background: #eee;">
+        
+        <label>Select Answer Sheet Images:</label>
+        <input type="file" id="sImages" accept="image/*, application/pdf" multiple>
+        
+        <button onclick="evaluateFullExam()">Grade Answer Sheets</button>
+        <div id="evalStatus" class="status"></div>
+    </div>
+
+    <div id="resultBox">
+        <div class="total-score-banner">Total Score: <span id="resTotalScore">0</span></div>
+        <div id="detailedResultsContainer"></div>
+    </div>
+
+    <script>
+        const API_URL = 'http://127.0.0.1:8000/api';
+        let questionCount = 0;
+
+        function addQuestionBlock() {
+            questionCount++;
+            const container = document.getElementById('questionsContainer');
+            const block = document.createElement('div');
+            block.className = 'question-block';
+            block.dataset.qnum = questionCount;
+            block.innerHTML = `
+                <h3>Question ${questionCount}</h3>
+                <input type="text" class="q-text" placeholder="Question Text">
+                <input type="number" class="q-marks" value="5" style="margin-top:5px;">
+                <label>Acceptable Answers (One per line):</label>
+                <textarea class="q-answers" rows="2"></textarea>
+                <div class="rubric-container">
+                    <div class="rubric-row">
+                        <input type="text" class="crit-input" placeholder="Criterion">
+                        <input type="number" class="mark-input" value="2.5">
+                        <button class="btn-remove" onclick="this.parentElement.remove()">X</button>
+                    </div>
+                </div>
+                <button class="btn-small" onclick="addRubricRow(this)">+ Add Rule</button>
+            `;
+            container.appendChild(block);
+        }
+
+        function addRubricRow(btn) {
+            const container = btn.previousElementSibling;
+            const row = document.createElement('div');
+            row.className = 'rubric-row';
+            row.innerHTML = `<input type="text" class="crit-input" placeholder="Criterion"><input type="number" class="mark-input"><button class="btn-remove" onclick="this.parentElement.remove()">X</button>`;
+            container.appendChild(row);
+        }
+
+        async function createExam() {
+            const status = document.getElementById('examStatus');
+            const questions = [];
+            document.querySelectorAll('.question-block').forEach(b => {
+                const rubrics = [];
+                b.querySelectorAll('.rubric-row').forEach(r => {
+                    rubrics.push({ criterion: r.querySelector('.crit-input').value, marks: parseFloat(r.querySelector('.mark-input').value) });
+                });
+                questions.push({
+                    question_number: parseInt(b.dataset.qnum),
+                    question_text: b.querySelector('.q-text').value,
+                    total_marks: parseFloat(b.querySelector('.q-marks').value),
+                    acceptable_answers: b.querySelector('.q-answers').value.split('\n').filter(x => x.trim()),
+                    rubric: rubrics
+                });
+            });
+
+            const res = await fetch(`${API_URL}/create-full-exam/`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ title: document.getElementById('examTitle').value, questions })
+            });
+            const data = await res.json();
+            if(res.ok) {
+                document.getElementById('sExamId').value = data.exam_id;
+                status.innerText = "Exam Saved! ID: " + data.exam_id;
+            }
+        }
+
+        async function evaluateFullExam() {
+            const status = document.getElementById('evalStatus');
+            const formData = new FormData();
+            formData.append('student_name', document.getElementById('sName').value);
+            formData.append('exam_id', document.getElementById('sExamId').value);
+            const files = document.getElementById('sImages').files;
+            for(let i=0; i<files.length; i++) formData.append('answer_images', files[i]);
+
+            status.innerText = "Gemini is grading... please wait.";
+            const res = await fetch(`${API_URL}/submit-full-exam/`, { method: 'POST', body: formData });
+            const data = await res.json();
+
+            if(res.ok) {
+                status.innerText = "Grading Complete!";
+                document.getElementById('resultBox').style.display = 'block';
+                document.getElementById('resTotalScore').innerText = data.total_score;
+                const container = document.getElementById('detailedResultsContainer');
+                container.innerHTML = '';
+                data.detailed_results.forEach(r => {
+                    container.innerHTML += `
+                        <div class="result-card">
+                            <h3>Q${r.question_number} Score: ${r.score}</h3>
+                            <div class="feedback-text"><strong>Text:</strong> ${r.extracted_text}</div>
+                            <div class="feedback-text"><strong>Feedback:</strong> ${r.feedback}</div>
+                        </div>`;
+                });
+                container.innerHTML += `
+                    <div class="action-btns">
+                        <button onclick='downloadPDF(${JSON.stringify(data)}, "${document.getElementById('sName').value}")' style="background:#e67e22">Download PDF</button>
+                        <button onclick="nextStudent()" style="background:#2ecc71">Next Student</button>
+                    </div>`;
+            }
+        }
+
+        function downloadPDF(data, name) {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            doc.text(`Student: ${name}`, 14, 20);
+            doc.text(`Total Score: ${data.total_score}`, 14, 30);
+            const rows = data.detailed_results.map(r => [`Q${r.question_number}`, r.score, r.extracted_text.substring(0,50)+'...', r.feedback.substring(0,50)+'...']);
+            doc.autoTable({ head: [['Q#', 'Score', 'Text', 'Feedback']], body: rows, startY: 40 });
+            doc.save(`${name}_result.pdf`);
+        }
+
+        function nextStudent() {
+            document.getElementById('sName').value = '';
+            document.getElementById('sImages').value = '';
+            document.getElementById('resultBox').style.display = 'none';
+            document.getElementById('evalStatus').innerText = 'Ready for next student.';
+        }
+
+        window.onload = addQuestionBlock;
+    </script>
+</body>
+</html>
